@@ -1,35 +1,94 @@
 import pandas as pd
-import mysql.connector
-from sqlalchemy import create_engine
-from urllib.parse import quote_plus
+from flask import Flask, jsonify
+from db import load_data, get_engine
 
-# MySQL connection config
-db_config = {
-    'user': 'root',
-    'password': 'confirm@123',
-    'host': 'localhost',          # or your database host
-    'database': 'e_commerce'   # use your DB name
-}
+# Load data from db.py
+users_df, orders_df = load_data()
 
-# Read the CSV files
-users_df = pd.read_csv("users.csv")
-orders_df = pd.read_csv("orders.csv")
+app = Flask(__name__)
 
-# Convert date columns to datetime format
-users_df["created_at"] = pd.to_datetime(users_df["created_at"], utc=True, errors='coerce')
-orders_df["created_at"] = pd.to_datetime(orders_df["created_at"], errors='coerce')
-orders_df["returned_at"] = pd.to_datetime(orders_df["returned_at"], errors='coerce')
-orders_df["shipped_at"] = pd.to_datetime(orders_df["shipped_at"], errors='coerce')
-orders_df["delivered_at"] = pd.to_datetime(orders_df["delivered_at"], errors='coerce')
+@app.route('/users', methods=['GET'])
+def get_users():
+    try:
+        engine = get_engine()
+        users_df = pd.read_sql("SELECT * FROM users", con=engine)
+        # Convert datetime columns to string to avoid NaTType serialization errors
+        if 'created_at' in users_df.columns:
+            users_df['created_at'] = users_df['created_at'].astype(str)
+        users = users_df.to_dict(orient='records')
+        return jsonify(users)
+    except Exception as e:
+        print("Error in /users endpoint:", e)
+        return jsonify({'error': str(e)}), 500
 
-# Create SQLAlchemy engine (for pandas to_sql)
-password_encoded = quote_plus(db_config['password'])
-engine = create_engine(
-    f"mysql+mysqlconnector://{db_config['user']}:{password_encoded}@{db_config['host']}/{db_config['database']}"
-)
+@app.route('/orders/stats', methods=['GET'])
+def get_order_stats():
+    try:
+        engine = get_engine()
+        orders_df = pd.read_sql("SELECT * FROM orders", con=engine)
+        total_orders = int(orders_df.shape[0])
+        total_returned = int(orders_df['returned_at'].notna().sum())
+        total_shipped = int(orders_df['shipped_at'].notna().sum())
+        total_delivered = int(orders_df['delivered_at'].notna().sum())
+        stats = {
+            'total_orders': total_orders,
+            'total_returned': total_returned,
+            'total_shipped': total_shipped,
+            'total_delivered': total_delivered
+        }
+        return jsonify(stats)
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
-# Load data into MySQL
-users_df.to_sql(name='users', con=engine, if_exists='append', index=False)
-orders_df.to_sql(name='orders', con=engine, if_exists='append', index=False)
+@app.route('/customers', methods=['GET'])
+def list_customers():
+    try:
+        engine = get_engine()
+        users_df = pd.read_sql("SELECT * FROM users", con=engine)
+        # Convert datetime columns to string to avoid NaTType serialization errors
+        if 'created_at' in users_df.columns:
+            users_df['created_at'] = users_df['created_at'].astype(str)
+        customers = users_df.to_dict(orient='records')
+        return jsonify({'customers': customers})
+    except Exception as e:
+        print("Error in /customers endpoint:", e)
+        return jsonify({'error': str(e)}), 500
 
-print("CSV data successfully loaded into MySQL!")
+@app.route('/customers/<int:user_id>', methods=['GET'])
+def get_customer(user_id):
+    try:
+        engine = get_engine()
+        # Use a tuple for params to avoid the "List argument must consist only of tuples or dictionaries" error
+        users_df = pd.read_sql("SELECT * FROM users WHERE id = %s", con=engine, params=(user_id,))
+        if users_df.empty:
+            return jsonify({'error': 'Customer not found'}), 404
+        # Convert datetime columns to string
+        if 'created_at' in users_df.columns:
+            users_df['created_at'] = users_df['created_at'].astype(str)
+        user_data = users_df.iloc[0].to_dict()
+        orders_df = pd.read_sql("SELECT * FROM orders WHERE user_id = %s", con=engine, params=(user_id,))
+        user_data['order_count'] = orders_df.shape[0]
+        return jsonify({'customer': user_data})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+# Postman Test Endpoints List
+
+# 1. List all users
+# Method: GET
+# URL: http://127.0.0.1:5000/users
+
+# 2. List all customers
+# Method: GET
+# URL: http://127.0.0.1:5000/customers
+
+# 3. Get specific customer details (replace <user_id> with an actual user id)
+# Method: GET
+# URL: http://127.0.0.1:5000/customers/<user_id>
+
+# 4. Get order statistics
+# Method: GET
+# URL: http://127.0.0.1:5000/orders/stats
+
+if __name__ == '__main__':
+    app.run(debug=True)
