@@ -1,11 +1,12 @@
 import pandas as pd
-from flask import Flask, jsonify
+from flask import Flask, jsonify, send_from_directory
+import os
 from db import load_data, get_engine
 
 # Load data from db.py
 users_df, orders_df = load_data()
 
-app = Flask(__name__)
+app = Flask(__name__, static_folder='frontend')
 
 @app.route('/users', methods=['GET'])
 def get_users():
@@ -45,9 +46,11 @@ def list_customers():
     try:
         engine = get_engine()
         users_df = pd.read_sql("SELECT * FROM users", con=engine)
-        # Convert datetime columns to string to avoid NaTType serialization errors
+        orders_df = pd.read_sql("SELECT user_id, COUNT(*) as order_count FROM orders GROUP BY user_id", con=engine)
+        order_count_map = dict(zip(orders_df['user_id'], orders_df['order_count']))
         if 'created_at' in users_df.columns:
             users_df['created_at'] = users_df['created_at'].astype(str)
+        users_df['order_count'] = users_df['id'].map(lambda uid: int(order_count_map.get(uid, 0)))
         customers = users_df.to_dict(orient='records')
         return jsonify({'customers': customers})
     except Exception as e:
@@ -121,6 +124,10 @@ def get_order(order_id):
         return jsonify({'order': order_data})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+@app.route('/')
+def index():
+    return send_from_directory(app.static_folder, 'customer-list.html')
 
 # Postman Test Endpoints List
 

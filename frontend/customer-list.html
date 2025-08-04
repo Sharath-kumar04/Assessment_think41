@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Customer List</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 30px; background: #f7f7f7; }
+        h1 { color: #333; }
+        table { border-collapse: collapse; width: 100%; background: #fff; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        th { background: #4CAF50; color: white; }
+        tr:nth-child(even) { background: #f2f2f2; }
+        .summary { margin: 20px 0; padding: 10px; background: #e3f2fd; border-radius: 5px; }
+        .search-box { margin-bottom: 20px; }
+        .search-box input { padding: 6px; width: 200px; }
+        .search-box button { padding: 6px 12px; }
+        .not-found { color: red; margin-top: 10px; }
+    </style>
+</head>
+<body>
+    <h1>Customer List</h1>
+    <div class="search-box">
+        <input type="text" id="searchInput" placeholder="Search by ID or Name">
+        <button onclick="searchCustomer()">Search</button>
+        <button onclick="resetSearch()">Reset</button>
+    </div>
+    <div class="summary" id="customerSummary" style="display:none;"></div>
+    <div class="not-found" id="notFoundMsg" style="display:none;"></div>
+    <table id="customerTable">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Order Count</th>
+            </tr>
+        </thead>
+        <tbody>
+            <!-- Customer rows go here -->
+        </tbody>
+    </table>
+    <script>
+        let customers = [];
+
+        async function fetchCustomers() {
+            const res = await fetch('http://127.0.0.1:5000/customers');
+            const data = await res.json();
+            customers = data.customers || [];
+            await fetchOrderCounts();
+            renderTable(customers);
+        }
+
+        async function fetchOrderCounts() {
+            // Fetch order count for each customer
+            await Promise.all(customers.map(async (c) => {
+                const res = await fetch(`http://127.0.0.1:5000/customers/${c.id}`);
+                if (res.ok) {
+                    const data = await res.json();
+                    c.order_count = data.customer.order_count;
+                } else {
+                    c.order_count = 0;
+                }
+            }));
+        }
+
+        function renderTable(data) {
+            const tbody = document.querySelector('#customerTable tbody');
+            tbody.innerHTML = '';
+            data.forEach(c => {
+                const tr = document.createElement('tr');
+                tr.onclick = () => showSummary(c);
+                tr.innerHTML = `
+                    <td>${c.id}</td>
+                    <td>${c.first_name} ${c.last_name}</td>
+                    <td>${c.email}</td>
+                    <td>${c.order_count ?? 0}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function showSummary(customer) {
+            const summary = document.getElementById('customerSummary');
+            summary.innerHTML = `<b>Name:</b> ${customer.first_name} ${customer.last_name} <br>
+                                 <b>Email:</b> ${customer.email} <br>
+                                 <b>Order Count:</b> ${customer.order_count ?? 0}`;
+            summary.style.display = 'block';
+        }
+
+        function searchCustomer() {
+            const val = document.getElementById('searchInput').value.trim().toLowerCase();
+            document.getElementById('notFoundMsg').style.display = 'none';
+            document.getElementById('customerSummary').style.display = 'none';
+            if (!val) {
+                renderTable(customers);
+                return;
+            }
+            let filtered = customers.filter(c =>
+                c.id.toString() === val ||
+                (c.first_name + ' ' + c.last_name).toLowerCase().includes(val)
+            );
+            renderTable(filtered);
+            if (filtered.length === 1) showSummary(filtered[0]);
+            if (filtered.length === 0) {
+                document.getElementById('notFoundMsg').innerText = 'No customer found.';
+                document.getElementById('notFoundMsg').style.display = 'block';
+            }
+        }
+
+        function resetSearch() {
+            document.getElementById('searchInput').value = '';
+            document.getElementById('notFoundMsg').style.display = 'none';
+            document.getElementById('customerSummary').style.display = 'none';
+            renderTable(customers);
+        }
+
+        fetchCustomers();
+    </script>
+</body>
+</html>
