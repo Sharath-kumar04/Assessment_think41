@@ -72,6 +72,56 @@ def get_customer(user_id):
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
+@app.route('/orders', methods=['GET'])
+def list_orders():
+    try:
+        engine = get_engine()
+        orders_df = pd.read_sql("SELECT * FROM orders", con=engine)
+        # Convert datetime columns to string
+        for col in ['created_at', 'returned_at', 'shipped_at', 'delivered_at']:
+            if col in orders_df.columns:
+                orders_df[col] = orders_df[col].astype(str)
+        orders = orders_df.to_dict(orient='records')
+        return jsonify({'orders': orders})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/customers/<int:user_id>/orders', methods=['GET'])
+def get_customer_orders(user_id):
+    try:
+        engine = get_engine()
+        # Check if customer exists
+        users_df = pd.read_sql("SELECT * FROM users WHERE id = %s", con=engine, params=(user_id,))
+        if users_df.empty:
+            return jsonify({'error': 'Customer not found'}), 404
+        orders_df = pd.read_sql("SELECT * FROM orders WHERE user_id = %s", con=engine, params=(user_id,))
+        # Convert datetime columns to string
+        for col in ['created_at', 'returned_at', 'shipped_at', 'delivered_at']:
+            if col in orders_df.columns:
+                orders_df[col] = orders_df[col].astype(str)
+        orders = orders_df.to_dict(orient='records')
+        return jsonify({'orders': orders})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/orders/<int:order_id>', methods=['GET'])
+def get_order(order_id):
+    try:
+        engine = get_engine()
+        # Use the correct primary key column name for the orders table
+        # Replace 'id' with the actual primary key column, e.g., 'order_id' if that's the correct column
+        orders_df = pd.read_sql("SELECT * FROM orders WHERE order_id = %s", con=engine, params=(order_id,))
+        if orders_df.empty:
+            return jsonify({'error': 'Order not found'}), 404
+        # Convert datetime columns to string
+        for col in ['created_at', 'returned_at', 'shipped_at', 'delivered_at']:
+            if col in orders_df.columns:
+                orders_df[col] = orders_df[col].astype(str)
+        order_data = orders_df.iloc[0].to_dict()
+        return jsonify({'order': order_data})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
 # Postman Test Endpoints List
 
 # 1. List all users
@@ -89,6 +139,18 @@ def get_customer(user_id):
 # 4. Get order statistics
 # Method: GET
 # URL: http://127.0.0.1:5000/orders/stats
+
+# 5. List all orders
+# Method: GET
+# URL: http://127.0.0.1:5000/orders
+
+# 6. Get specific order details (replace <order_id> with an actual order id)
+# Method: GET
+# URL: http://127.0.0.1:5000/orders/<order_id>
+
+# 7. List all orders for a specific customer (replace <user_id> with an actual user id)
+# Method: GET
+# URL: http://127.0.0.1:5000/customers/<user_id>/orders
 
 if __name__ == '__main__':
     app.run(debug=True)
